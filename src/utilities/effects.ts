@@ -141,6 +141,7 @@ import type {
   SchedulingGoalEffectiveArguments,
 } from '../types/parameter';
 import type {
+  ModelWithOwner,
   PermissibleQueriesMap,
   PermissibleQueryResponse,
   PlanWithOwners,
@@ -7701,13 +7702,16 @@ const effects = {
     }
   },
 
-  async updatePlanMissionModel(plan: PlanSlim, user: User | null): Promise<boolean> {
+  async updatePlanMissionModel(plan: PlanSlim, model: ModelWithOwner | null, user: User | null): Promise<boolean> {
     try {
       if (!queryPermissions.UPDATE_PLAN(user, plan)) {
         throwPermissionError('update plan');
       }
-      if (!queryPermissions.CREATE_PLAN_SNAPSHOT(user)) {
+      if (!queryPermissions.CREATE_PLAN_SNAPSHOT(user, plan, model)) {
         throwPermissionError('create a snapshot');
+      }
+      if (!queryPermissions.MIGRATE_PLAN_TO_MODEL(user, plan, model)) {
+        throwPermissionError('migrate this plan to another model');
       }
 
       const { confirm, value } = await showUpdatePlanMissionModelModal(plan, user);

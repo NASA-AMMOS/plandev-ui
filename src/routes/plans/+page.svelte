@@ -380,6 +380,7 @@
   let selectedModel: ModelSlim | undefined;
   let selectedPlan: PlanSlim | undefined;
   let selectedPlanId: number | null = null;
+  let selectedPlanModel: ModelSlim | null = null;
   let selectedPlanModelName: string | null = null;
   let panelColumns = '300px 3px 1fr';
   let startTimeField: FieldStore<string>;
@@ -399,7 +400,9 @@
 
   $: startTimeField = field<string>('', [required, $plugins.time.primary.validate]);
   $: endTimeField = field<string>('', [required, $plugins.time.primary.validate]);
-  $: canChangePlanModel = selectedPlan !== undefined && featurePermissions.plan.canUpdateModel($user, selectedPlan);
+  $: selectedPlanModel = selectedPlan ? ($models.find(({ id }) => id === selectedPlan?.model_id) ?? null) : null;
+  $: canChangePlanModel =
+    selectedPlan !== undefined && featurePermissions.plan.canUpdateModel($user, selectedPlan, selectedPlanModel);
   $: canUpdatePlan =
     selectedPlan !== undefined && $user ? featurePermissions.plan.canUpdate($user, selectedPlan) : false;
 
@@ -822,7 +825,7 @@
 
   async function openChangePlanMissionModelModal() {
     if (selectedPlan !== undefined) {
-      await effects.updatePlanMissionModel(selectedPlan, $user);
+      await effects.updatePlanMissionModel(selectedPlan, selectedPlanModel, $user);
     }
   }
 </script>

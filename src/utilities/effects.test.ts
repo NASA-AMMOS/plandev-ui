@@ -4,7 +4,9 @@ import { mockUser } from '../tests/mocks/user/mockUser';
 import type { DerivationGroupInsertInput } from '../types/external-source';
 import type { Model } from '../types/model';
 import type { ArgumentsMap, ParametersMap } from '../types/parameter';
-import type { Plan } from '../types/plan';
+import type { User } from '../types/app';
+import type { ModelWithOwner } from '../types/permissions';
+import type { Plan, PlanSlim } from '../types/plan';
 import type { SequenceTemplate } from '../types/sequence-template';
 import type { ActivityLayerFilter } from '../types/timeline';
 import effects, { replacePaths } from './effects';
@@ -72,6 +74,95 @@ describe('Handle modal and requests in effects', () => {
 
       expect(await effects.updatePlan(plan, { description: '' }, mockUser)).toBe(true);
       expect(request).toHaveBeenCalledWith(gql.UPDATE_PLAN, { plan: { description: '' }, plan_id: 42 }, mockUser);
+    });
+  });
+
+  describe('updatePlanMissionModel', () => {
+    const planOwner: User = {
+      activeRole: 'user',
+      allowedRoles: ['user'],
+      defaultRole: 'user',
+      id: 'plan_owner',
+      permissibleQueries: { create_snapshot: true, migrate_plan_to_model: true, update_plan_by_pk: true },
+      rolePermissions: { create_snapshot: 'PLAN_OWNER_COLLABORATOR', migrate_plan_to_model: 'PLAN_OWNER_COLLABORATOR' },
+      token: '',
+    };
+    const plan: PlanSlim = {
+      collaborators: [],
+      created_at: '2024-001T00:00:00',
+      description: null,
+      duration: '24:00:00',
+      end_time_doy: '2024-002T00:00:00',
+      id: 1,
+      is_read_only: false,
+      model_id: 10,
+      name: 'Test plan',
+      owner: 'plan_owner',
+      revision: 0,
+      start_time: '2024-01-01T00:00:00+00:00',
+      start_time_doy: '2024-001T00:00:00',
+      tags: [],
+      updated_at: '2024-001T00:00:00',
+      updated_by: 'plan_owner',
+    };
+    const currentModel: ModelWithOwner = { id: 10, owner: 'model_owner' };
+
+    it('migrates the plan for a non-admin plan owner', async () => {
+      const modal = vi
+        .spyOn(Modals, 'showUpdatePlanMissionModelModal')
+        .mockResolvedValue({ confirm: true, value: { id: 20 } });
+      const request = vi
+        .spyOn(Requests, 'reqHasura')
+        .mockResolvedValue({ migrate_plan_to_model: { result: 'success' } });
+
+      expect(await effects.updatePlanMissionModel(plan, currentModel, planOwner)).toBe(true);
+      expect(modal).toHaveBeenCalledWith(plan, planOwner);
+      expect(request).toHaveBeenCalledOnce();
+      expect(request).toHaveBeenCalledWith(gql.MIGRATE_PLAN_TO_MODEL, { new_model_id: 20, plan_id: 1 }, planOwner);
+    });
+
+    it('allows a plan owner to recover a plan whose mission model is unavailable', async () => {
+      vi.spyOn(Modals, 'showUpdatePlanMissionModelModal').mockResolvedValue({ confirm: true, value: { id: 20 } });
+      const request = vi
+        .spyOn(Requests, 'reqHasura')
+        .mockResolvedValue({ migrate_plan_to_model: { result: 'success' } });
+
+      expect(await effects.updatePlanMissionModel({ ...plan, model_id: null }, null, planOwner)).toBe(true);
+      expect(request).toHaveBeenCalledWith(gql.MIGRATE_PLAN_TO_MODEL, { new_model_id: 20, plan_id: 1 }, planOwner);
+    });
+
+    it('does not migrate when the modal is cancelled', async () => {
+      vi.spyOn(Modals, 'showUpdatePlanMissionModelModal').mockResolvedValue({ confirm: false });
+      const request = vi.spyOn(Requests, 'reqHasura');
+
+      expect(await effects.updatePlanMissionModel(plan, currentModel, planOwner)).toBe(false);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, User, ModelWithOwner]>([
+      ['a non-owner', { ...planOwner, id: 'someone_else' }, currentModel],
+      [
+        'a plan owner without migration permission',
+        { ...planOwner, permissibleQueries: { create_snapshot: true, update_plan_by_pk: true } },
+        currentModel,
+      ],
+      [
+        'a plan owner who does not own the current model under MISSION_MODEL_OWNER',
+        {
+          ...planOwner,
+          rolePermissions: { ...planOwner.rolePermissions, migrate_plan_to_model: 'MISSION_MODEL_OWNER' },
+        },
+        currentModel,
+      ],
+    ])('rejects %s without opening the modal or migrating', async (_, user, model) => {
+      vi.spyOn(Errors, 'catchError').mockImplementationOnce(catchErrorSpy);
+      const modal = vi.spyOn(Modals, 'showUpdatePlanMissionModelModal');
+      const request = vi.spyOn(Requests, 'reqHasura');
+
+      expect(await effects.updatePlanMissionModel(plan, model, user)).toBe(false);
+      expect(modal).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+      expect(catchErrorSpy).toHaveBeenCalledOnce();
     });
   });
 
