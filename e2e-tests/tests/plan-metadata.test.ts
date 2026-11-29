@@ -36,14 +36,40 @@ let schedulingGoalsA: SchedulingGoals;
 let planAForUserB: Plan;
 let plansB: Plans;
 
-/** Guards against tests passing only because admin permissions bypass ownership checks. */
-async function expectActiveRole(page: Page, role: string) {
-  await expect(page.getByRole('navigation').getByRole('combobox')).toHaveText(getRoleDisplayName(role));
+/**
+ * Switches to the given role only if it is not already active (the role persists in a cookie across pages),
+ * then asserts it, so tests cannot pass only because admin permissions bypass ownership checks.
+ */
+async function ensureRole(user: User, role: string) {
+  const roleSelect = user.page.getByRole('navigation').getByRole('combobox');
+  await expect(roleSelect).toBeVisible();
+  if ((await roleSelect.textContent())?.trim() !== getRoleDisplayName(role)) {
+    await user.switchRole(role);
+  }
+  await expect(roleSelect).toHaveText(getRoleDisplayName(role));
+}
+
+/** The "Change mission model" button in the plans page or plan metadata panel (not the modal's confirm button). */
+function changeModelButton(page: Page) {
+  return page.getByRole('button', { exact: true, name: 'Change mission model' });
 }
 
 /** The element that the permission handler disables around the "Change mission model" button. */
 function changeModelPermissionWrapper(page: Page) {
-  return page.getByRole('button', { name: 'Change mission model' }).locator('xpath=..');
+  return changeModelButton(page).locator('xpath=..');
+}
+
+/** Selects a destination model in the open modal, waits for its compatibility check, and migrates. */
+async function migrateToModel(plan: Plan, modelName: string) {
+  const row = plan.changeMissionModelTableRows.getByRole('row', { name: modelName });
+  await plan.changeMissionModelFilter.fill(modelName);
+  await expect(row).toBeVisible({ timeout: 10000 });
+  await row.click();
+  await expect(plan.changeMissionModelModal).toContainText('No expected incompatibilities');
+  await expect(plan.changeMissionModelMigrateButton).toBeEnabled();
+  await plan.changeMissionModelMigrateButton.click();
+  await plan.waitForToast('Model Migration Success');
+  await expect(plan.changeMissionModelModal).not.toBeVisible();
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -244,7 +270,7 @@ test.describe.serial('Plan Metadata', () => {
   test(`Non-collaborator userB as role user should not be able to change the mission model of userA's plan`, async () => {
     const userB = new User(setupB.page, 'userB');
     await userB.gotoWithRetry('/plans');
-    await userB.switchRole('user');
+    await ensureRole(userB, 'user');
 
     await plansB.filterTable(planA.planName);
     await plansB.tableRow(planA.planName).click();
@@ -302,7 +328,7 @@ test.describe.serial('Plan Metadata', () => {
     // Collaborators are allowed to migrate by the backend, but the UI also requires plan update permission (owner only).
     const userB = new User(setupB.page, 'userB');
     await userB.gotoWithRetry(`/plans/${planAId}`);
-    await expectActiveRole(setupB.page, 'user');
+    await ensureRole(userB, 'user');
     await planAForUserB.showPanel(PanelNames.PLAN_METADATA, true);
     await expect(changeModelPermissionWrapper(setupB.page)).toHaveClass(/permission-disabled/);
   });
@@ -310,7 +336,7 @@ test.describe.serial('Plan Metadata', () => {
   test('Plan owner userA as role user can open and cancel the mission model change from plan metadata', async () => {
     const userA = new User(setupA.page, 'userA');
     await userA.gotoWithRetry(`/plans/${planAId}`);
-    await userA.switchRole('user');
+    await ensureRole(userA, 'user');
 
     await planA.showPanel(PanelNames.PLAN_METADATA, true);
     await expect(changeModelPermissionWrapper(setupA.page)).not.toHaveClass(/permission-disabled/);
@@ -318,26 +344,45 @@ test.describe.serial('Plan Metadata', () => {
     await planA.changeMissionModelModal.getByRole('button', { exact: true, name: 'Cancel' }).click();
     await expect(planA.changeMissionModelModal).not.toBeVisible();
     expect(await apiA.getPlan(planAId)).toMatchObject({ model_id: modelId });
+    expect(await apiA.getPlanSnapshots(planAId)).toHaveLength(0);
   });
 
   test('Plan owner userA as role user can migrate the mission model from the plans page', async () => {
+    const userA = new User(setupA.page, 'userA');
     await plansA.goto();
-    await expectActiveRole(setupA.page, 'user');
+    await ensureRole(userA, 'user');
     await plansA.filterTable(planA.planName);
     await plansA.tableRow(planA.planName).click();
     await expect(changeModelPermissionWrapper(setupA.page)).not.toHaveClass(/permission-disabled/);
-    await setupA.page.getByRole('button', { name: 'Change mission model' }).click();
+    await changeModelButton(setupA.page).click();
 
-    await planA.changeMissionModelFilter.fill(migrationModelName);
-    await planA.changeMissionModelTableRows.getByRole('row', { name: migrationModelName }).click();
-    await expect(planA.changeMissionModelModal).toContainText('No expected incompatibilities');
-    await planA.changeMissionModelMigrateButton.click();
-    await planA.waitForToast('Model Migration Success');
+    await migrateToModel(planA, migrationModelName);
     expect(await apiA.getPlan(planAId)).toMatchObject({ model_id: migrationModelId });
 
-    // Migration takes an automatic snapshot of the plan first
-    await planA.goto(String(planAId));
-    await planA.showPanel(PanelNames.PLAN_METADATA, true);
-    await expect(planA.panelPlanMetadata.getByText(/Migration from model/).first()).toBeVisible();
+    // The automatic snapshot captures the plan as it was before migration
+    const snapshots = await apiA.getPlanSnapshots(planAId);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).toMatchObject({ model_id: modelId, taken_by: 'userA' });
+    expect(snapshots[0].snapshot_name).toContain(
+      `(id ${modelId}) to model ${migrationModelName} (id ${migrationModelId})`,
+    );
+  });
+
+  test('Plan owner userA as role user can migrate the mission model from plan metadata', async () => {
+    const userA = new User(setupA.page, 'userA');
+    await userA.gotoWithRetry(`/plans/${planAId}`);
+    await ensureRole(userA, 'user');
+
+    await planA.showChangeModelModal();
+    await migrateToModel(planA, modelsA.modelName);
+    expect(await apiA.getPlan(planAId)).toMatchObject({ model_id: modelId });
+
+    const snapshots = await apiA.getPlanSnapshots(planAId);
+    expect(snapshots).toHaveLength(2);
+    // Snapshots are ordered newest first
+    expect(snapshots[0]).toMatchObject({ model_id: migrationModelId, taken_by: 'userA' });
+    const snapshotName = snapshots[0].snapshot_name ?? '';
+    expect(snapshotName).toContain(`(id ${migrationModelId}) to model ${modelsA.modelName} (id ${modelId})`);
+    await expect(planA.panelPlanMetadata.getByText(snapshotName).first()).toBeVisible();
   });
 });
