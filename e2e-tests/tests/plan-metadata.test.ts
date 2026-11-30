@@ -162,7 +162,7 @@ test.describe.serial('Plan Metadata', () => {
     await plansA.tableRow(planA.planName).click();
     const selectedDescription = setupA.page.getByLabel('Description', { exact: true });
     await expect(selectedDescription).toHaveValue(value);
-    await expect(selectedDescription).toHaveAttribute('readonly', '');
+    await expect(selectedDescription).toBeEditable();
 
     await planA.goto(String(planAId));
     await planA.showPanel(PanelNames.PLAN_METADATA, true);
