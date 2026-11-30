@@ -1,8 +1,12 @@
 # SonarQube scan for pull requests from forks.
 #
 # Fork PRs never receive secrets under `pull_request`, so the `sonar` job in security-scan.yml skips them.
-# This workflow runs under `pull_request_target` (base-repo context, has SONAR_TOKEN) and is designed so the
-# fork's code is only ever *read*, never executed:
+# This workflow is run manually by a maintainer (`workflow_dispatch`) after they review the fork PR. It runs in
+# the base-repo context (has SONAR_TOKEN), so it never triggers automatically on fork activity:
+#   - `pr_number` identifies the fork PR to scan
+#   - `reviewed_sha` pins the exact head commit the maintainer reviewed, so commits pushed after review
+#     are not scanned with SONAR_TOKEN available
+# It is also designed so the fork's code is only ever *read*, never executed:
 #   - no `npm install`, build, test, or script from the PR checkout is run
 #   - CodeQL (build-mode: none) and the Sonar scanner only parse source files
 #   - all configuration and helper scripts come from the trusted base-branch checkout
