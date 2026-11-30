@@ -4,8 +4,12 @@
 # This workflow is run manually by a maintainer (`workflow_dispatch`) after they review the fork PR. It runs in
 # the base-repo context (has SONAR_TOKEN), so it never triggers automatically on fork activity:
 #   - `pr_number` identifies the fork PR to scan
-#   - `reviewed_sha` pins the exact head commit the maintainer reviewed, so commits pushed after review
-#     are not scanned with SONAR_TOKEN available
+#   - `reviewed_sha` records the exact head commit the maintainer reviewed and approved for scanning
+#   - it must be dispatched from the default branch, so the workflow and trusted checkout are the base repo's
+#   - the first step verifies the PR is open, comes from a fork, targets develop or a dev-x.y.z branch, and
+#     is still at `reviewed_sha`; it fails if the contributor pushed since review
+#   - the PR checkout is pinned to `reviewed_sha`, so later pushes are never scanned with SONAR_TOKEN
+# GitHub only allows dispatching this workflow once the file exists on the default branch.
 # It is also designed so the fork's code is only ever *read*, never executed:
 #   - no `npm install`, build, test, or script from the PR checkout is run
 #   - CodeQL (build-mode: none) and the Sonar scanner only parse source files
@@ -37,18 +41,43 @@ permissions:
 jobs:
   sonar:
     name: SonarQube Scan (Fork PR)
-    if: github.event.pull_request.head.repo.full_name != github.repository
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
+      pull-requests: read
       security-events: read
     env:
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-      PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+      PR_NUMBER: ${{ inputs.pr_number }}
+      PR_HEAD_SHA: ${{ inputs.reviewed_sha }}
     steps:
+      - name: Verify reviewed fork commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and
+            .head.repo.full_name != null and
+            .head.repo.full_name != $repo and
+            (.base.ref | test("^(develop|dev-[0-9]+\\.[0-9]+\\.[0-9]+)$"))
+          ' <<< "$pr" > /dev/null
+
+          actual_sha=$(jq -r '.head.sha' <<< "$pr")
+          if [[ "$actual_sha" != "$PR_HEAD_SHA" ]]; then
+            echo "::error::reviewed $PR_HEAD_SHA, but pr #$PR_NUMBER is now at $actual_sha"
+            exit 1
+          fi
+
+          jq -r '"PR_HEAD_REF=\(.head.ref)", "PR_BASE_REF=\(.base.ref)"' \
+            <<< "$pr" >> "$GITHUB_ENV"
+
       - name: Checkout trusted base branch
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -58,7 +87,7 @@ jobs:
       - name: Checkout PR code (untrusted, read-only)
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ inputs.reviewed_sha }}
           path: pr
           fetch-depth: 0
           persist-credentials: false
