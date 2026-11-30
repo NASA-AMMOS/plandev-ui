@@ -12,11 +12,16 @@
 name: 'Security Scan (Fork PRs)'
 
 on:
-  pull_request_target:
-    branches:
-      - develop
-      - 'dev-[0-9]+.[0-9]+.[0-9]+'
-    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'external pr number'
+        type: string
+        required: true
+      reviewed_sha:
+        description: 'full 40-character head sha reviewed by the maintainer'
+        type: string
+        required: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
