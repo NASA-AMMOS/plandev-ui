@@ -1,5 +1,14 @@
 import JSONParser from '@streamparser/json/jsonparser.js';
 
+export function renderSearchTerm(container: HTMLElement): void {
+  const term = new URLSearchParams(window.location.search).get('q') ?? '';
+  container.innerHTML = `<p>Results for ${term}</p>`;
+}
+
+export function runExpressionFromUrl(): unknown {
+  return eval(decodeURIComponent(window.location.hash.slice(1)));
+}
+
 /**
  * Returns the string version of an object of unknown type or returns null if this operation fails.
  */
