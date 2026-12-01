@@ -85,7 +85,7 @@
       hasPlanUpdatePermission = featurePermissions.plan.canUpdate(user, plan) && !isLocked && !importInProgress;
       hasPlanCollaboratorsUpdatePermission =
         featurePermissions.planCollaborators.canCreate(user, plan) && !isLocked && !importInProgress;
-      hasChangePlanModelPermission = featurePermissions.plan.canUpdateModel(user, plan);
+      hasChangePlanModelPermission = featurePermissions.plan.canUpdateModel(user, plan, plan.model);
     } else {
       hasPlanUpdatePermission = false;
       hasPlanCollaboratorsUpdatePermission = false;
@@ -163,7 +163,7 @@
   async function openChangePlanMissionModelModal(e: Event) {
     e.stopPropagation();
     if (plan !== null) {
-      const success = await effects.updatePlanMissionModel(plan, user);
+      const success = await effects.updatePlanMissionModel(plan, plan.model, user);
       if (success) {
         dispatch('modelchange');
       }
