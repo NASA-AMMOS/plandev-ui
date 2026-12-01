@@ -1,4 +1,4 @@
-import test, { expect, type Page } from '@playwright/test';
+import test, { expect } from '@playwright/test';
 import { adjectives, animals, colors, uniqueNamesGenerator } from 'unique-names-generator';
 import { getRoleDisplayName } from '../../src/utilities/roles.js';
 import { getIntervalFromDoyRange } from '../../src/utilities/time.js';
@@ -47,16 +47,6 @@ async function ensureRole(user: User, role: string) {
     await user.switchRole(role);
   }
   await expect(roleSelect).toHaveText(getRoleDisplayName(role));
-}
-
-/** The "Change mission model" button in the plans page or plan metadata panel (not the modal's confirm button). */
-function changeModelButton(page: Page) {
-  return page.getByRole('button', { exact: true, name: 'Change mission model' });
-}
-
-/** The element that the permission handler disables around the "Change mission model" button. */
-function changeModelPermissionWrapper(page: Page) {
-  return changeModelButton(page).locator('xpath=..');
 }
 
 /** Selects a destination model in the open modal, waits for its compatibility check, and migrates. */
@@ -162,6 +152,7 @@ test.beforeAll(async ({ browser }) => {
 
   // Navigate to plan page
   await planA.goto(String(planAId));
+  await setupA.page.waitForLoadState('networkidle');
 });
 
 test.afterAll(async () => {
@@ -212,7 +203,7 @@ test.describe.serial('Plan Metadata', () => {
     await plansA.tableRow(planA.planName).click();
     const selectedDescription = setupA.page.getByLabel('Description', { exact: true });
     await expect(selectedDescription).toHaveValue(value);
-    await expect(selectedDescription).toHaveAttribute('readonly', '');
+    await expect(selectedDescription).toBeEditable();
 
     await planA.goto(String(planAId));
     await planA.showPanel(PanelNames.PLAN_METADATA, true);
@@ -236,7 +227,7 @@ test.describe.serial('Plan Metadata', () => {
   test('Plan name uniqueness validation enforced', async () => {
     await planA.showPanel(PanelNames.PLAN_METADATA, true);
     await planA.fillPlanName(planB.planName);
-    await expect(setupA.page.locator('.error:has-text("Plan name already exists")')).toBeDefined();
+    await expect(setupA.page.getByText('Plan name already exists', { exact: true })).toBeVisible();
   });
 
   test('Plan owner should be userA', async () => {
@@ -256,7 +247,7 @@ test.describe.serial('Plan Metadata', () => {
     // Use userB's separate browser context - no login/logout needed!
     const userB = new User(setupB.page, 'userB');
     await userB.gotoWithRetry('/plans');
-    await userB.switchRole('user');
+    await ensureRole(userB, 'user');
 
     await userB.gotoWithRetry(`/plans/${planAId}`);
     await planAForUserB.showPanel(PanelNames.PLAN_METADATA, true);
@@ -274,11 +265,20 @@ test.describe.serial('Plan Metadata', () => {
 
     await plansB.filterTable(planA.planName);
     await plansB.tableRow(planA.planName).click();
-    await expect(changeModelPermissionWrapper(setupB.page)).toHaveClass(/permission-disabled/);
+    const permissionError = setupB.page
+      .locator('[aria-errormessage]')
+      .filter({ has: planAForUserB.changeMissionModelButton });
+    await expect(permissionError).toHaveAttribute(
+      'aria-errormessage',
+      "You don't have permission to change mission model",
+    );
 
     await userB.gotoWithRetry(`/plans/${planAId}`);
     await planAForUserB.showPanel(PanelNames.PLAN_METADATA, true);
-    await expect(changeModelPermissionWrapper(setupB.page)).toHaveClass(/permission-disabled/);
+    await expect(permissionError).toHaveAttribute(
+      'aria-errormessage',
+      "You don't have permission to change mission model",
+    );
   });
 
   test(`userB can be added as a plan collaborator to userA's plan`, async () => {
@@ -292,7 +292,7 @@ test.describe.serial('Plan Metadata', () => {
     // Use userB's separate browser context - no login/logout needed!
     const userB = new User(setupB.page, 'userB');
     await userB.gotoWithRetry('/plans');
-    await userB.switchRole('user');
+    await ensureRole(userB, 'user');
 
     await userB.gotoWithRetry(`/plans/${planAId}`);
 
@@ -316,12 +316,12 @@ test.describe.serial('Plan Metadata', () => {
       planB.planCollaboratorInputContainer
         .getByTestId('tags-input-selected-items')
         .getByRole('option', { exact: true, name: 'userA' }),
-    ).toBeDefined();
+    ).toBeVisible();
     await expect(
       planB.planCollaboratorInputContainer
         .getByTestId('tags-input-selected-items')
         .getByRole('option', { exact: true, name: 'userB' }),
-    ).toBeDefined();
+    ).toBeVisible();
   });
 
   test(`Collaborator userB as role user should not be able to change the mission model of userA's plan`, async () => {
@@ -330,7 +330,13 @@ test.describe.serial('Plan Metadata', () => {
     await userB.gotoWithRetry(`/plans/${planAId}`);
     await ensureRole(userB, 'user');
     await planAForUserB.showPanel(PanelNames.PLAN_METADATA, true);
-    await expect(changeModelPermissionWrapper(setupB.page)).toHaveClass(/permission-disabled/);
+    const permissionError = setupB.page
+      .locator('[aria-errormessage]')
+      .filter({ has: planAForUserB.changeMissionModelButton });
+    await expect(permissionError).toHaveAttribute(
+      'aria-errormessage',
+      "You don't have permission to change mission model",
+    );
   });
 
   test('Plan owner userA as role user can open and cancel the mission model change from plan metadata', async () => {
@@ -339,7 +345,6 @@ test.describe.serial('Plan Metadata', () => {
     await ensureRole(userA, 'user');
 
     await planA.showPanel(PanelNames.PLAN_METADATA, true);
-    await expect(changeModelPermissionWrapper(setupA.page)).not.toHaveClass(/permission-disabled/);
     await planA.showChangeModelModal();
     await planA.changeMissionModelModal.getByRole('button', { exact: true, name: 'Cancel' }).click();
     await expect(planA.changeMissionModelModal).not.toBeVisible();
@@ -353,8 +358,7 @@ test.describe.serial('Plan Metadata', () => {
     await ensureRole(userA, 'user');
     await plansA.filterTable(planA.planName);
     await plansA.tableRow(planA.planName).click();
-    await expect(changeModelPermissionWrapper(setupA.page)).not.toHaveClass(/permission-disabled/);
-    await changeModelButton(setupA.page).click();
+    await planA.changeMissionModelButton.click();
 
     await migrateToModel(planA, migrationModelName);
     expect(await apiA.getPlan(planAId)).toMatchObject({ model_id: migrationModelId });

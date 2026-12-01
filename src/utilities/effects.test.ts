@@ -94,6 +94,7 @@ describe('Handle modal and requests in effects', () => {
       duration: '24:00:00',
       end_time_doy: '2024-002T00:00:00',
       id: 1,
+      is_locked: false,
       is_read_only: false,
       model_id: 10,
       name: 'Test plan',
