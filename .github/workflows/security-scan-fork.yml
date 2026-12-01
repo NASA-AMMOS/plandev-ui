@@ -87,6 +87,12 @@ jobs:
       actions: read
       contents: read
       security-events: read
+    env:
+      # This workflow runs on the default branch ref, so CodeQL treats it as a default-branch analysis. That would
+      # otherwise build an "overlay-base" database from the fork's code and save it (and overlay status) to the
+      # Actions cache, where PR runs of security-scan.yml would restore it as their incremental-analysis base.
+      # Job token permissions don't restrict Actions cache writes, so this has to be disabled explicitly.
+      CODEQL_OVERLAY_DATABASE_MODE: none
     strategy:
       fail-fast: false
       matrix:
