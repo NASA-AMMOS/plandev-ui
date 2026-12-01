@@ -522,6 +522,18 @@ async function bulkMoveWorkspaceItems(
   return { renamedFiles, skippedFiles };
 }
 
+// SECURITY SCAN CANARY: intentionally vulnerable. Do not merge.
+
+export function renderSearchTerm(container: HTMLElement): void {
+  const term = new URLSearchParams(window.location.search).get('q') ?? '';
+  container.innerHTML = `<p>Results for ${term}</p>`;
+}
+
+export function runExpressionFromUrl(): unknown {
+  return eval(decodeURIComponent(window.location.hash.slice(1)));
+}
+
+
 /**
  * Functions that have side-effects (e.g. HTTP requests, toasts, popovers, store updates, etc.).
  */
