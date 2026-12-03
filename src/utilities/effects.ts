@@ -4087,7 +4087,7 @@ const effects = {
       const data = await reqHasura<{ success: boolean }>(
         gql.EXPAND_TEMPLATES,
         {
-          force: true,
+          bypassConstraints: true,
           modelId: plan.model.id,
           seqIds,
           simulationDatasetId,

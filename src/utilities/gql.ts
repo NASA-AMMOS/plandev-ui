@@ -1105,10 +1105,10 @@ const gql = {
       $seqIds: [String!]!,
       $modelId: Int!,
       $simulationDatasetId: Int!,
-      $force: Boolean!
+      $bypassConstraints: Boolean!
     ) {
       expandTemplates: ${Queries.EXPAND_ALL_TEMPLATES}(
-        force: $force,
+        force: $bypassConstraints,
         seqIds: $seqIds,
         simulationDatasetId: $simulationDatasetId,
         modelId: $modelId,
