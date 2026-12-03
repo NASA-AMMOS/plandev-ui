@@ -1104,9 +1104,11 @@ const gql = {
     mutation ExpandTemplates(
       $seqIds: [String!]!,
       $modelId: Int!,
-      $simulationDatasetId: Int!
+      $simulationDatasetId: Int!,
+      $force: Boolean!
     ) {
       expandTemplates: ${Queries.EXPAND_ALL_TEMPLATES}(
+        force: $force,
         seqIds: $seqIds,
         simulationDatasetId: $simulationDatasetId,
         modelId: $modelId,
