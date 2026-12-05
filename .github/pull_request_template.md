@@ -40,6 +40,13 @@ Notes:
 
 <!-- What steps should reviewers take to verify the changes? -->
 
+## Documentation
+
+<!-- 
+ - Does this PR require any changes to the docs? If a docs PR exists, link it here.
+ - Does this PR contain any breaking changes that should be mentioned in the next Release Notes? If so, list them here.
+-->
+
 ## Future work
 
 <!-- What next steps can we anticipate from here, if any? -->
