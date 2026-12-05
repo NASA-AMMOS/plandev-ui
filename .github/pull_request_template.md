@@ -37,6 +37,7 @@ Notes:
 <!-- What approach was taken to satisfy the ticket being addressed? What should reviewers be aware of? -->
 
 ## Verification
+
 <!--
   - What steps should reviewers take to verify the changes?
   - Link to the unit and/or integration test(s) that best represent this PR's functionality
