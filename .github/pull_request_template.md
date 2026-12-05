@@ -36,13 +36,15 @@ Notes:
 
 <!-- What approach was taken to satisfy the ticket being addressed? What should reviewers be aware of? -->
 
-## Steps to Test
-
-<!-- What steps should reviewers take to verify the changes? -->
+## Verification
+<!--
+  - What steps should reviewers take to verify the changes?
+  - Link to the unit and/or integration test(s) that best represent this PR's functionality
+-->
 
 ## Documentation
 
-<!-- 
+<!--
  - Does this PR require any changes to the docs? If a docs PR exists, link it here.
  - Does this PR contain any breaking changes that should be mentioned in the next Release Notes? If so, list them here.
 -->
