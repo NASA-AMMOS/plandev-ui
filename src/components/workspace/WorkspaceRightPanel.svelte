@@ -33,6 +33,8 @@
   export let activeTab: WorkspaceRightPanelTab = WorkspaceRightPanelTab.METADATA;
   export let availableActions: ActionParameterPair[] = [];
   export let buildArtifacts: BuildArtifact[] = [];
+  /** Whether a path is in the workspace now (from the file listing). */
+  export let fileExists: (path: string) => boolean = () => true;
   export let commandInfoMapper: CommandInfoMapper | null = null;
   /** The command tab's title, e.g. "Selected Command" (also the icon rail's tooltip). */
   export let commandTabLabel: string = 'Selected Command';
@@ -251,6 +253,7 @@
   {:else if activeTab === WorkspaceRightPanelTab.METADATA}
     <WorkspaceMetadataPanel
       {buildArtifacts}
+      {fileExists}
       {filePath}
       {fileMetadata}
       {fileSize}

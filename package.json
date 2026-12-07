@@ -52,7 +52,7 @@
     "@lezer/lr": "^1.4.2",
     "@nasa-jpl/plandev-actions": "1.4.0",
     "@nasa-jpl/plandev-ampcs": "1.1.0",
-    "@nasa-jpl/plandev-sequence-languages": "github:AaronPlave/plandev-sequence-languages#feat/fprime-languages",
+    "@nasa-jpl/plandev-sequence-languages": "git+https://github.com/NASA-AMMOS/plandev-sequence-languages.git#965c49564170c201a81503f6408302e4fb9c9d61",
     "@nasa-jpl/seq-json-schema": "^1.3.1",
     "@nasa-jpl/stellar": "^2.0.0-alpha.30",
     "@nasa-jpl/stellar-svelte": "^2.1.10",

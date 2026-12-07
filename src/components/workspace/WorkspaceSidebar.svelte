@@ -197,7 +197,6 @@
         folder={currentBreadcrumbPath}
         {user}
         workspaceId={workspace?.id ?? null}
-        {workspaceTree}
         on:openMatch
       />
     {:else if activeTab === 'actions'}

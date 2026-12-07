@@ -27,6 +27,8 @@
 
   /** Artifacts built from this file (their provenance names it as the source). */
   export let buildArtifacts: BuildArtifact[] = [];
+  /** Whether a path is in the workspace now (from the file listing). */
+  export let fileExists: (path: string) => boolean = () => true;
   export let filePath: string | null = null;
   export let fileMetadata: WorkspaceFileMetadata | null = null;
   /** Bytes, from the workspace listing (not stored in the metadata). */
@@ -231,11 +233,12 @@
                 <GeneratedFromDetails from={generatedFrom} />
               {/if}
               {#if filePath && buildProvenance}
-                <BuildProvenance {filePath} provenance={buildProvenance} on:openActionRun on:openFile />
+                <BuildProvenance {fileExists} {filePath} provenance={buildProvenance} on:openActionRun on:openFile />
               {/if}
               {#if filePath && (buildArtifacts.length || (isSequenceFile && !buildProvenance))}
                 <SourceBuilds
                   artifacts={buildArtifacts}
+                  {fileExists}
                   {filePath}
                   refreshKey={savedVersion}
                   {unsavedText}

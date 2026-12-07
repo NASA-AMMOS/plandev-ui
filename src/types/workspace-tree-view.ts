@@ -41,6 +41,8 @@ export type WorkspaceSearchMatch = {
 };
 
 export type WorkspaceSearchResult = {
+  /** Managed files left out (`excludeManaged`); absent from servers without the option. */
+  filesManaged?: number;
   filesSearched: number;
   /** Binary files and files too large to search. */
   filesSkipped: number;

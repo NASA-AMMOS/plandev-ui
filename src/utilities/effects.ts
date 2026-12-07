@@ -7006,28 +7006,69 @@ const effects = {
 
   /**
    * Saves an adaptation output generated from a saved source as a workspace artifact: read-only, with
-   * the source's path, saved version and hashes recorded (`user.build`), and a revision per save.
-   * Refuses to replace a file that was not generated from this source. Returns whether it saved.
+   * the source's path, saved version, hashes, dictionary and adaptation recorded (`user.build`), and a
+   * revision per save. Replaces only an earlier output of this source, and only if it is unchanged since
+   * it was read (ETag); a new output is never written over a file that appeared meanwhile. Refuses when
+   * the saved source is not the text the output was generated from. Returns whether it saved.
    */
   async saveSequenceOutputToWorkspace(
     workspaceId: number,
     source: { path: string; text: string },
     output: { formatName: string; path: string; text: string },
-    existing: WorkspaceFileMetadata | null,
-    dictionary: { mission: string; version: string } | null,
+    /** Whether the workspace listing has a file at `output.path`. */
+    destinationExists: boolean,
+    context: {
+      adaptation: { id: number; updatedAt: string } | null;
+      dictionary: { id: number; mission: string; updatedAt: string; version: string } | null;
+    },
     user: User | null,
   ): Promise<boolean> {
+    let relock = false;
     try {
-      const previous = existing ? getBuildProvenance(existing.user) : null;
-      if (existing && previous?.source !== source.path) {
-        throw new Error(`${output.path} exists and was not generated from ${source.path}; rename or remove it first.`);
+      if (output.path === source.path) {
+        throw new Error('The output path is the source itself; choose another path.');
       }
-      if (existing?.readOnly) {
-        await WorkspaceApi.setFileMetadata(workspaceId, output.path, { readOnly: false }, user);
+      const saved = await WorkspaceApi.getFileContent(workspaceId, source.path, user);
+      if (saved.content !== source.text) {
+        throw new Error(`${source.path} changed since the output was generated; generate it again.`);
       }
-      await WorkspaceApi.saveFile(workspaceId, output.path, output.text, true, user);
+      let ifMatch: string | undefined;
+      if (destinationExists) {
+        // Read now, not from the listing: the ETag guards the write against any change after this.
+        const [current, metadata] = await Promise.all([
+          WorkspaceApi.getFileContent(workspaceId, output.path, user),
+          WorkspaceApi.getFileMetadata(workspaceId, output.path, user),
+        ]);
+        if (getBuildProvenance(metadata?.user)?.source !== source.path) {
+          throw new Error(
+            `${output.path} exists and was not generated from ${source.path}; rename or remove it first.`,
+          );
+        }
+        if (!current.etag) {
+          throw new Error(`${output.path} could not be checked for changes; it was not replaced.`);
+        }
+        ifMatch = current.etag;
+        if (metadata?.readOnly) {
+          await WorkspaceApi.setFileMetadata(workspaceId, output.path, { readOnly: false }, user);
+          relock = true;
+        }
+      }
+      let savedEtag: string | null;
+      try {
+        // A new output: overwrite off, so a file that appeared meanwhile is a conflict, not replaced.
+        savedEtag = await WorkspaceApi.saveFile(workspaceId, output.path, output.text, false, user, ifMatch);
+      } catch (e) {
+        if (e instanceof WorkspaceSaveConflictError) {
+          throw new Error(`${output.path} changed since it was read; it was not replaced. Save the output again.`);
+        }
+        if (!destinationExists && /already exists/i.test((e as Error).message)) {
+          throw new Error(`A file appeared at ${output.path} meanwhile; it was not replaced.`);
+        }
+        throw e;
+      }
+      relock = false; // from here the file holds the new output; it is locked with its provenance below
       const sourceSha256 = await sha256Hex(source.text);
-      const history = await WorkspaceApi.getFileHistory(workspaceId, source.path, user, undefined, 50);
+      const history = await WorkspaceApi.getFileHistory(workspaceId, source.path, user, undefined, 20);
       const latest = history.find(entry => entry.contentChanged);
       const sourceCommit =
         latest &&
@@ -7036,9 +7077,10 @@ const effects = {
           ? latest.commit
           : null;
       const build: BuildProvenance = {
+        adaptation: context.adaptation,
         builtAt: new Date().toISOString(),
         bytes: new TextEncoder().encode(output.text).length,
-        dictionary,
+        dictionary: context.dictionary,
         inputs: [{ path: source.path.split('/').pop() ?? source.path, sha256: sourceSha256 }],
         producer: { kind: 'adaptation-output', name: output.formatName },
         sha256: await sha256Hex(output.text),
@@ -7047,18 +7089,41 @@ const effects = {
         sourceRevision: null,
         sourceSha256,
       };
-      await WorkspaceApi.setFileMetadata(workspaceId, output.path, { readOnly: true, user: { build } }, user);
-      await WorkspaceApi.createFileRevision(
-        workspaceId,
-        output.path,
-        null,
-        `Generated from ${source.path} (${output.formatName})`,
-        user,
-      );
+      try {
+        await WorkspaceApi.setFileMetadata(workspaceId, output.path, { readOnly: true, user: { build } }, user);
+      } catch (e) {
+        await WorkspaceApi.setFileMetadata(workspaceId, output.path, { readOnly: true }, user).catch(() => undefined);
+        throw new Error(
+          `Saved ${output.path}, but its provenance could not be recorded (${(e as Error).message}); ` +
+            (destinationExists
+              ? 'its Build panel will report that it differs from what its recorded build wrote.'
+              : 'it has no build record.'),
+        );
+      }
+      try {
+        if (!savedEtag) {
+          throw new Error('the save returned no version to record');
+        }
+        // The ETag of the write above: the revision records exactly the saved output, or fails.
+        await WorkspaceApi.createFileRevision(
+          workspaceId,
+          output.path,
+          savedEtag,
+          `Generated from ${source.path} (${output.formatName})`,
+          user,
+        );
+      } catch (e) {
+        catchError('log', 'Recording a revision of the output failed', e as Error);
+        showFailureToast(`Saved ${output.path} with its provenance, but no revision was recorded`);
+        return true;
+      }
       showSuccessToast(`Saved ${output.path}`);
       logMessage('log', `Saved ${output.formatName} output of "${source.path}" as "${output.path}".`);
       return true;
     } catch (e) {
+      if (relock) {
+        await WorkspaceApi.setFileMetadata(workspaceId, output.path, { readOnly: true }, user).catch(() => undefined);
+      }
       catchError('log', 'Saving the output failed', e as Error);
       showFailureToast('Saving the output failed', e);
       return false;

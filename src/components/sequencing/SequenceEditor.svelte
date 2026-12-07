@@ -108,6 +108,7 @@
   let codeHelpStatus: CodeHelpStatus | null = null;
   let codeHelpNotice: 'preparing' | 'ready' | 'unavailable' | null = null;
   let codeHelpTimer: ReturnType<typeof setTimeout> | null = null;
+  let saveTargetPath: string | null = null;
   let selectedOutputFormat: OutputLanguage | undefined;
   let showOutputs: boolean = true;
   let previousShowOutputs: boolean = showOutputs;
@@ -141,6 +142,11 @@
     inputEditorExtension = [];
   }
 
+  // Names sequenceFilePath and inputLanguage so it is recomputed when they arrive (outputPathFor reads them).
+  $: saveTargetPath =
+    !previewOnly && !readOnly && sequenceFilePath && inputLanguage && selectedOutputFormat?.toOutputFormat
+      ? replaceFileExtension(sequenceFilePath, inputLanguage.fileExtension, selectedOutputFormat.fileExtension)
+      : null;
   // Only use output extensions if the sequence file is an input file
   $: if (isInputFile && sequenceAdaptation.outputs.length > 0) {
     selectedOutputFormat = sequenceAdaptation.outputs[0];
@@ -658,9 +664,7 @@
               isPreviewOpen={toggleSeqJsonPreview}
               outputLanguages={sequenceAdaptation.outputs}
               outputDisabled={disableCopyAndExport}
-              saveTargetPath={!previewOnly && !readOnly && selectedOutputFormat?.toOutputFormat
-                ? outputPathFor(selectedOutputFormat)
-                : null}
+              {saveTargetPath}
               downloadOptions={selectedOutputFormat
                 ? getDownloadOptionsForFile(
                     replaceFileExtension(sequenceName, inputLanguage.fileExtension, selectedOutputFormat.fileExtension),

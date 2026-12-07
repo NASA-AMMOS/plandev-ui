@@ -4,8 +4,8 @@
   import { Checkbox, Input as InputStellar, Label } from '@nasa-jpl/stellar-svelte';
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import type { User } from '../../types/app';
-  import type { WorkspaceSearchMatch, WorkspaceSearchResult, WorkspaceTreeNode } from '../../types/workspace-tree-view';
-  import { flattenWorkspaceTreeWithPaths, getFileManager, WorkspaceApi } from '../../utilities/workspaces';
+  import type { WorkspaceSearchMatch, WorkspaceSearchResult } from '../../types/workspace-tree-view';
+  import { WorkspaceApi } from '../../utilities/workspaces';
   import SectionTitle from '../ui/SectionTitle.svelte';
   import * as Sidebar from '../ui/Sidebar/index.js';
   import PanelHeader from './PanelHeader.svelte';
@@ -15,7 +15,6 @@
   export let query: string = '';
   export let user: User | null = null;
   export let workspaceId: number | null = null;
-  export let workspaceTree: WorkspaceTreeNode | null | undefined = undefined;
 
   const dispatch = createEventDispatcher<{ openMatch: WorkspaceSearchMatch }>();
 
@@ -29,14 +28,8 @@
   let searching: boolean = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  $: managedPaths = new Set(
-    flattenWorkspaceTreeWithPaths(workspaceTree?.contents ?? [])
-      .filter(node => getFileManager(node))
-      .map(node => node.fullPath),
-  );
   $: scope = inFolderOnly ? folder : '';
-  $: shown = (result?.matches ?? []).filter(m => includeManaged || !managedPaths.has(m.path));
-  $: hiddenManaged = (result?.matches.length ?? 0) - shown.length;
+  $: shown = result?.matches ?? [];
   $: groups = shown.reduce<[string, WorkspaceSearchMatch[]][]>((acc, m) => {
     const last = acc.at(-1);
     if (last && last[0] === m.path) {
@@ -46,10 +39,11 @@
     }
     return acc;
   }, []);
-  // A new query or scope supersedes (and cancels) the one in flight.
-  $: schedule(query, scope);
+  // A new query, scope or managed-file choice supersedes (and cancels) the one in flight. Managed files
+  // are excluded by the server, before its result cap, so generated files cannot crowd out sources.
+  $: schedule(query, scope, includeManaged);
 
-  function schedule(text: string, where: string) {
+  function schedule(text: string, where: string, withManaged: boolean) {
     clearTimeout(timer);
     controller?.abort();
     if (text.trim().length < 2 || workspaceId === null) {
@@ -60,15 +54,22 @@
     // Results of the previous query are cleared, not left looking current while this one waits.
     result = null;
     searching = true;
-    timer = setTimeout(() => run(text, where), 300);
+    timer = setTimeout(() => run(text, where, withManaged), 300);
   }
 
-  async function run(text: string, where: string) {
+  async function run(text: string, where: string, withManaged: boolean) {
     const current = (controller = new AbortController());
     searching = true;
     error = null;
     try {
-      result = await WorkspaceApi.searchWorkspace(workspaceId as number, where, text, user, current.signal);
+      result = await WorkspaceApi.searchWorkspace(
+        workspaceId as number,
+        where,
+        text,
+        !withManaged,
+        user,
+        current.signal,
+      );
       searchedLength = text.length;
     } catch (e) {
       if (!current.signal.aborted) {
@@ -142,7 +143,7 @@
         {shown.length}
         {shown.length === 1 ? 'match' : 'matches'} in {groups.length}
         {groups.length === 1 ? 'file' : 'files'}{result.truncated ? ' (first results only: narrow the search)' : ''}.
-        {#if hiddenManaged > 0}{hiddenManaged} in managed files not shown.{/if}
+        {#if result.filesManaged}{result.filesManaged} managed {result.filesManaged === 1 ? 'file' : 'files'} not searched.{/if}
         {#if result.filesSkipped > 0}{result.filesSkipped} binary or large files not searched.{/if}
       {:else}
         Case-insensitive, in saved files (not unsaved edits).

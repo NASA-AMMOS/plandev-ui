@@ -1324,16 +1324,20 @@ export const WorkspaceApi = {
     );
     return etag;
   },
-  /** Case-insensitive text search of the saved files under `folder` ('' for the whole workspace). */
+  /**
+   * Case-insensitive text search of the saved files under `folder` ('' for the whole workspace).
+   * `excludeManaged` skips managed files (`user.managedBy`) on the server, before its result cap.
+   */
   async searchWorkspace(
     workspaceId: number,
     folder: string,
     text: string,
+    excludeManaged: boolean,
     user: User | null,
     signal?: AbortSignal,
   ): Promise<WorkspaceSearchResult> {
     return reqWorkspace<WorkspaceSearchResult>(
-      `${joinPath([workspaceId, folder])}?search=${encodeURIComponent(text)}`,
+      `${joinPath([workspaceId, folder])}?search=${encodeURIComponent(text)}${excludeManaged ? '&excludeManaged=true' : ''}`,
       'GET',
       null,
       user,

@@ -179,6 +179,9 @@
   let commandDictionary: CommandDictionary | null = null;
   let commandInfoMapper: CommandInfoMapper | null = null;
   let consolePaneApi: PaneAPI;
+  // Counters of adaptation and dictionary loads: only the newest load's result is applied.
+  let adaptationLoads: number = 0;
+  let dictionaryLoads: number = 0;
   let doesWorkingCopyMatchLatestRevision: boolean = false;
   let hasCreateRevisionPermission: boolean = false;
   let hasEditFilePermission: boolean = false;
@@ -318,6 +321,7 @@
   }
 
   $: activeFileMetadata = ($activeDocumentPath && workspaceTreeMap[$activeDocumentPath]?.metadata) || null;
+  $: fileExists = (path: string) => !!workspaceTreeMap[path];
   $: activeBuildArtifacts = $activeDocumentPath ? findBuildArtifacts(workspaceFileList, $activeDocumentPath) : [];
 
   $: activeFileIsSequence =
@@ -353,11 +357,15 @@
     loadRevisions(selectedFilePath);
   }
 
-  $: if ($parcel) {
-    syncSequenceAdaptation($parcel.sequence_adaptation_id, $parcelSequenceAdaptationVersion);
-  }
+  // No parcel (removed from the workspace) resets to the default adaptation and no dictionaries.
+  $: syncSequenceAdaptation($parcel?.sequence_adaptation_id ?? null, $parcelSequenceAdaptationVersion);
 
-  $: if ($parcel) {
+  $: if (!$parcel) {
+    dictionaryLoads++;
+    commandDictionary = null;
+    channelDictionary = null;
+    parameterDictionaries = [];
+  } else {
     const unparsedChannelDictionary = $channelDictionaries.find(
       channelDictionaryMetadata => channelDictionaryMetadata.id === $parcel.channel_dictionary_id,
     );
@@ -374,21 +382,7 @@
       return parameterDictionary != null;
     });
 
-    if (unparsedCommandDictionary) {
-      loadCommandDictionary(unparsedCommandDictionary);
-    } else {
-      commandDictionary = null;
-    }
-    if (unparsedChannelDictionary) {
-      loadChannelDictionary(unparsedChannelDictionary);
-    } else {
-      channelDictionary = null;
-    }
-    if (unparsedParameterDictionaries.length > 0) {
-      loadParameterDictionaries(unparsedParameterDictionaries);
-    } else {
-      parameterDictionaries = [];
-    }
+    loadDictionaries(unparsedCommandDictionary, unparsedChannelDictionary, unparsedParameterDictionaries);
   }
 
   $: phoenixContext = {
@@ -714,6 +708,8 @@
     // load a user sequencing adaptation from the DB, and execute it in the page's JS context.
     // adaptation is a user-provided JS module w/ functions that hook into editor functionality to provide linting, etc.
 
+    // Only the newest load applies: an older, slower one must not replace the current parcel's adaptation.
+    const load = ++adaptationLoads;
     if (!id) {
       // not passing an ID means we want to intentionally reset to the default adaptation
       resetSequenceAdaptation();
@@ -726,6 +722,9 @@
         // Forward adaptation console output to the workspace log
         addWorkspaceAdaptationLog(log.level as LogLevel, log.args);
       });
+      if (load !== adaptationLoads) {
+        return;
+      }
       setSequenceLanguages(adaptation);
       logMessage('log', `Loaded adaptation "${metadata.name}" (ID=${id}).`, {
         duration: performance.now() - startTime,
@@ -743,34 +742,27 @@
     }
   }
 
-  async function loadCommandDictionary(unparsedCommandDictionary: CommandDictionaryMetadata) {
-    const parsedDictionary = await getParsedCommandDictionary(unparsedCommandDictionary, $user);
-    if (parsedDictionary) {
-      commandDictionary = parsedDictionary;
-    } else {
-      commandDictionary = null;
+  /**
+   * Loads the parcel's dictionaries. Only the newest call applies its results: after rapid parcel
+   * switches a slower, older load cannot replace the current parcel's dictionaries.
+   */
+  async function loadDictionaries(
+    command: CommandDictionaryMetadata | undefined,
+    channel: ChannelDictionaryMetadata | undefined,
+    parameters: ParameterDictionaryMetadata[],
+  ) {
+    const load = ++dictionaryLoads;
+    const [parsedCommand, parsedChannel, parsedParameters] = await Promise.all([
+      command ? getParsedCommandDictionary(command, $user) : null,
+      channel ? getParsedChannelDictionary(channel, $user) : null,
+      Promise.all(parameters.map(p => getParsedParameterDictionary(p, $user))),
+    ]);
+    if (load !== dictionaryLoads) {
+      return;
     }
-  }
-
-  async function loadChannelDictionary(unparsedChannelDictionary?: ChannelDictionaryMetadata) {
-    if (unparsedChannelDictionary) {
-      const parsedDictionary = await getParsedChannelDictionary(unparsedChannelDictionary, $user);
-      if (parsedDictionary) {
-        channelDictionary = parsedDictionary;
-      }
-    } else {
-      channelDictionary = null;
-    }
-  }
-
-  async function loadParameterDictionaries(unparsedParameterDictionaries: ParameterDictionaryMetadata[] = []) {
-    parameterDictionaries = (
-      await Promise.all(
-        unparsedParameterDictionaries.map(unparsedParameterDictionary => {
-          return getParsedParameterDictionary(unparsedParameterDictionary, $user);
-        }),
-      )
-    ).filter(filterEmpty);
+    commandDictionary = parsedCommand ?? null;
+    channelDictionary = parsedChannel ?? null;
+    parameterDictionaries = parsedParameters.filter(filterEmpty);
   }
 
   async function loadRevisions(path: string | null) {
@@ -1733,13 +1725,25 @@
       showFailureToast('The source changed while saving; save the output again');
       return;
     }
-    const header = phoenixContext?.commandDictionary?.header;
+    const dictionary = $commandDictionaries.find(d => d.id === $parcel?.command_dictionary_id) ?? null;
     const saved = await effects.saveSequenceOutputToWorkspace(
       $workspaceId,
       { path: filePath, text: input },
       { formatName, path: outputPath, text: output },
-      workspaceTreeMap[outputPath]?.metadata ?? null,
-      header?.mission_name ? { mission: header.mission_name, version: header.version } : null,
+      !!workspaceTreeMap[outputPath],
+      {
+        adaptation: $parcelSequenceAdaptationVersion
+          ? { id: $parcelSequenceAdaptationVersion.id, updatedAt: $parcelSequenceAdaptationVersion.updated_at }
+          : null,
+        dictionary: dictionary
+          ? {
+              id: dictionary.id,
+              mission: dictionary.mission,
+              updatedAt: dictionary.updated_at,
+              version: dictionary.version,
+            }
+          : null,
+      },
       $user,
     );
     if (saved) {
@@ -2223,6 +2227,7 @@
               bind:activeTab={rightPanelActiveTab}
               availableActions={availableActionsForActiveFile}
               buildArtifacts={activeBuildArtifacts}
+              {fileExists}
               bind:commandTabLabel={rightPanelCommandTabLabel}
               {doesWorkingCopyMatchLatestRevision}
               editorSequenceView={activeEditorView}

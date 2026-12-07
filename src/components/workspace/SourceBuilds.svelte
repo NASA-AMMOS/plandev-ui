@@ -3,19 +3,21 @@
 <script lang="ts">
   import { Button } from '@nasa-jpl/stellar-svelte';
   import { createEventDispatcher } from 'svelte';
+  import { commandDictionaries } from '../../stores/sequencing';
   import { getUserStore } from '../../stores/user';
-  import { workspaceId } from '../../stores/workspaces';
+  import { parcel, parcelSequenceAdaptationVersion, workspaceId } from '../../stores/workspaces';
   import type { UserStore } from '../../types/app';
-  import { compareSourceWithBuild } from '../../utilities/buildCompare';
+  import { compareSourceWithBuild, workspaceFileHasher } from '../../utilities/buildCompare';
   import {
+    buildContext,
     checkFreshness,
-    isFresh,
     sha256Hex,
+    summarizeFreshness,
     type BuildArtifact,
     type Freshness,
   } from '../../utilities/buildProvenance';
   import { getShortISOForDate } from '../../utilities/time';
-  import { getRevisionDisplayName, WorkspaceApi } from '../../utilities/workspaces';
+  import { getRevisionDisplayName } from '../../utilities/workspaces';
 
   /** The source file. */
   export let filePath: string;
@@ -25,6 +27,8 @@
   export let refreshKey: string | null = null;
   /** The editor's text when it has unsaved edits, else null. */
   export let unsavedText: string | null = null;
+  /** Whether a path is in the workspace now (from the file listing). */
+  export let fileExists: (path: string) => boolean = () => true;
 
   const dispatch = createEventDispatcher<{
     openActionRun: number;
@@ -39,22 +43,16 @@
   let unsavedHash: string | null = null;
   let unsavedTimer: ReturnType<typeof setTimeout> | null = null;
 
-  $: if (artifacts || filePath || refreshKey) {
+  $: parcelDictionary = $commandDictionaries.find(d => d.id === $parcel?.command_dictionary_id) ?? null;
+  $: if (artifacts || filePath || refreshKey || fileExists !== undefined) {
     checkAll(artifacts);
   }
   $: hashUnsaved(unsavedText);
 
-  async function hashOf(path: string): Promise<string | null> {
-    try {
-      const blob = await WorkspaceApi.getFileContentBlob($workspaceId, path, $user);
-      return blob ? sha256Hex(await blob.arrayBuffer()) : null;
-    } catch {
-      return null;
-    }
-  }
-
   async function checkAll(list: BuildArtifact[]) {
     freshness = Object.fromEntries(list.map(a => [a.path, 'checking']));
+    // One hasher per pass: the source and shared inputs are fetched once for all artifacts.
+    const hashOf = workspaceFileHasher($workspaceId, $user, fileExists);
     await Promise.all(
       list.map(async ({ path, provenance }) => {
         try {
@@ -86,24 +84,14 @@
       notes = { ...notes, [artifact.path]: (e as Error).message };
     }
   }
-
-  function savedSummary(state: Freshness): string {
-    if (state.artifactMatches === false) {
-      return "The artifact's content differs from what the build wrote.";
-    }
-    if (isFresh(state)) {
-      return 'Up to date: the saved source and every recorded input are unchanged since this build.';
-    }
-    const parts = [state.sourceChanged ? 'The saved source has changed since this build.' : 'Saved source unchanged.'];
-    if (state.changed.length) {
-      parts.push(`Changed inputs: ${state.changed.join(', ')}.`);
-    }
-    return parts.join(' ');
-  }
 </script>
 
 <section class="flex min-w-0 flex-col gap-2 rounded border border-border p-2" aria-label="Builds">
-  <div class="font-medium">Builds</div>
+  <div class="font-medium">
+    Builds{#if artifacts.length}<span class="font-normal text-muted-foreground">
+        · {artifacts.length} {artifacts.length === 1 ? 'output' : 'outputs'} in the workspace</span
+      >{/if}
+  </div>
   {#if !artifacts.length}
     <div class="text-muted-foreground">No artifact in this workspace records {filePath} as its source.</div>
   {/if}
@@ -130,7 +118,13 @@
           {:else if state === 'error'}
             <span class="text-destructive">Could not read the files to compare.</span>
           {:else}
-            <span class:text-muted-foreground={isFresh(state)}>{savedSummary(state)}</span>
+            {@const { level, lines } = summarizeFreshness(
+              state,
+              buildContext(artifact.provenance, parcelDictionary, $parcelSequenceAdaptationVersion),
+            )}
+            <span class:text-muted-foreground={level === 'current'} class:text-destructive={level === 'altered'}
+              >{lines.join(' ')}</span
+            >
           {/if}
         </div>
         {#if unsavedText !== null}
@@ -146,7 +140,7 @@
         <div class="flex flex-wrap gap-1">
           <Button size="sm" variant="outline" on:click={() => dispatch('openFile', artifact.path)}>Open</Button>
           <Button size="sm" variant="outline" on:click={() => dispatch('openArtifactHistory', artifact.path)}
-            >Build history</Button
+            >Revisions of this output</Button
           >
           <Button size="sm" variant="outline" on:click={() => compare(artifact)}>Compare with build</Button>
           {#if runId !== null}
