@@ -1,8 +1,8 @@
 <svelte:options immutable={true} />
 
 <script lang="ts">
-  import { Input as InputStellar, Label } from '@nasa-jpl/stellar-svelte';
   import type { FileStarter } from '@nasa-jpl/plandev-sequence-languages';
+  import { Input as InputStellar, Label } from '@nasa-jpl/stellar-svelte';
   import { createEventDispatcher } from 'svelte';
   import InputInternal from '../../components/form/Input.svelte';
   import * as Sidebar from '../../components/ui/Sidebar/index.js';
@@ -103,7 +103,7 @@
   <ModalContent style="overflow: hidden;">
     <div class="grid h-full grid-rows-[min-content_min-content_auto_min-content_min-content] gap-2 overflow-hidden">
       {#if starters.length}
-        <fieldset class="flex flex-col gap-1">
+        <fieldset class="flex flex-col gap-1 p-0">
           <legend class="pb-1 text-xs">Kind of file</legend>
           {#each [null, ...starters] as option, i}
             <label class="flex cursor-pointer items-start gap-2 rounded px-1 py-0.5 hover:bg-muted">
