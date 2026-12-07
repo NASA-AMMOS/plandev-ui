@@ -87,6 +87,12 @@ jobs:
       actions: read
       contents: read
       security-events: read
+    env:
+      # This workflow runs on the default branch ref, so CodeQL treats it as a default-branch analysis. That would
+      # otherwise build an "overlay-base" database from the fork's code and save it (and overlay status) to the
+      # Actions cache, where PR runs of security-scan.yml would restore it as their incremental-analysis base.
+      # Job token permissions don't restrict Actions cache writes, so this has to be disabled explicitly.
+      CODEQL_OVERLAY_DATABASE_MODE: none
     strategy:
       fail-fast: false
       matrix:
@@ -108,6 +114,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
+          # Don't write the fork's extraction output into the default branch's Actions cache.
+          trap-caching: false
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@9e0d7b8d25671d64c341c19c0152d693099fb5ba # v4.35.5
@@ -115,6 +123,11 @@ jobs:
           category: /language:${{ matrix.language }}
           output: ${{ runner.temp }}/results
           upload: never
+          # Never publish a database built from untrusted fork code as the default branch's CodeQL database.
+          # Only GitHub-side features (e.g. variant analysis) use the uploaded database; the vulnerability
+          # report comes from the SARIF in `output`, which is processed below and imported by the Sonar job.
+          # Uploading it would also need security-events: write, which this job intentionally doesn't have.
+          upload-database: false
 
       - name: Post-process CodeQL output
         working-directory: ${{ runner.temp }}
