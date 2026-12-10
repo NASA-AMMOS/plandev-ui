@@ -16,7 +16,7 @@ This document describes how to set up your development environment to build and 
 Before getting started with developing in this repository read/watch all of the following resources:
 
 1. [Rich Harris - Rethinking Reactivity](https://www.youtube.com/watch?v=AdNJ3fydeao)
-2. [Svelte Tutorial](https://svelte.dev/tutorial/basics)
+2. [Svelte Tutorial](https://svelte.dev/tutorial/svelte/welcome-to-svelte)
 3. [Svelte Kit Documentation](https://kit.svelte.dev/docs)
 4. [TailwindCSS Documentation](https://v3.tailwindcss.com/docs/utility-first)
 
