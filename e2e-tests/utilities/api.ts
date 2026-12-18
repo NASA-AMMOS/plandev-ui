@@ -333,6 +333,15 @@ export class AerieApi {
     return data.plan;
   }
 
+  async getPlanSnapshots(
+    planId: number,
+  ): Promise<{ model_id: number | null; snapshot_name: string | null; taken_by: string | null }[]> {
+    const data = await this.gqlQuery<{
+      plan_snapshots: { model_id: number | null; snapshot_name: string | null; taken_by: string | null }[];
+    }>(convertToQuery(gql.SUB_PLAN_SNAPSHOTS), { planId });
+    return data.plan_snapshots;
+  }
+
   async getSimulation(
     planId: number,
   ): Promise<{ simulation_end_time: string | null; simulation_start_time: string | null }> {

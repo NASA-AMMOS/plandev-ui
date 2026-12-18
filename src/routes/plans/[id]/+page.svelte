@@ -730,7 +730,7 @@
 
   async function onSelectModel() {
     if ($plan) {
-      const success = await effects.updatePlanMissionModel($plan, $user);
+      const success = await effects.updatePlanMissionModel($plan, $plan.model, $user);
       if (success) {
         // Clear active simulation
         $simulationDatasetId = -1;

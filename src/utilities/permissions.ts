@@ -1451,7 +1451,7 @@ interface CRUDPermission<T = null> extends BaseCRUDPermission<T> {
 
 interface PlanCRUDPermission extends CRUDPermission<PlanWithOwners> {
   canImport: CreatePermissionCheck;
-  canUpdateModel: UpdatePermissionCheck;
+  canUpdateModel: RolePlanPermissionCheck;
 }
 
 interface PlanBranchCRUDPermission {
@@ -1525,10 +1525,6 @@ interface AssociationCRUDPermission<M, D> extends CRUDPermission<AssetWithOwner<
   canUpdateDefinition: (user: User | null, definition: AssetWithAuthor<D>) => boolean;
 }
 
-interface PlanCRUDPermission extends CRUDPermission<PlanWithOwners> {
-  canImport: CreatePermissionCheck;
-  canUpdateModel: UpdatePermissionCheck;
-}
 type WorkspaceAssetCreatePermissionCheck = (user: User | null, workspace: Workspace) => boolean;
 type WorkspaceAssetUpdatePermissionCheck<A extends WorkspaceTreeNode | ActionRun> = (
   user: User | null,
@@ -1728,10 +1724,10 @@ const featurePermissions: FeaturePermissions = {
     canImport: user => gatewayPermissions.IMPORT_PLAN(user),
     canRead: user => queryPermissions.GET_PLAN(user),
     canUpdate: (user, plan) => queryPermissions.UPDATE_PLAN(user, plan),
-    canUpdateModel: (user, plan) =>
-      queryPermissions.CREATE_PLAN_SNAPSHOT(user) &&
+    canUpdateModel: (user, plan, model) =>
+      queryPermissions.CREATE_PLAN_SNAPSHOT(user, plan, model) &&
       queryPermissions.UPDATE_PLAN(user, plan) &&
-      queryPermissions.MIGRATE_PLAN_TO_MODEL(user),
+      queryPermissions.MIGRATE_PLAN_TO_MODEL(user, plan, model),
   },
   planBranch: {
     canCreateBranch: (user, plan, model) => queryPermissions.DUPLICATE_PLAN(user, plan, model),
