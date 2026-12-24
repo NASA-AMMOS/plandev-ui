@@ -21,7 +21,7 @@ vi.mock('../utilities/effects', () => ({
 const simulationDatasetMock: Writable<SimulationDataset | null> = writable(null);
 vi.mock('./simulation', () => ({
   simulationDataset: simulationDatasetMock,
-  simulationDatasetLatestId: writable(null),
+  simulationDatasetId: writable(-1),
   simulationDatasetsPlan: writable(null),
   spanUtilityMaps: writable({}),
   spansMap: writable({}),

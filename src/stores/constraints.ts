@@ -13,7 +13,7 @@ import type {
 import type { ArgumentsMap, ConstraintEffectiveArgumentsMap } from '../types/parameter';
 import gql from '../utilities/gql';
 import { planId, planStartTimeMs } from './plan';
-import { simulationDatasetLatestId } from './simulation';
+import { simulationDatasetId } from './simulation';
 import { gqlSubscribable } from './subscribable';
 
 type ConstraintPlanSpecMap = ConstraintInvocationMap<ConstraintPlanSpecification>;
@@ -35,7 +35,7 @@ export const constraints = gqlSubscribable<ConstraintMetadata[]>(gql.SUB_CONSTRA
 
 export const constraintRuns = gqlSubscribable<ConstraintRun[]>(
   gql.SUB_CONSTRAINT_REQUESTS,
-  { simulationDatasetId: simulationDatasetLatestId },
+  { simulationDatasetId },
   [],
   (value: ConstraintRequest[]) => {
     return value.flatMap(
