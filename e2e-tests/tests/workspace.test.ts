@@ -973,6 +973,48 @@ test.describe.serial('Workspace', () => {
     await workspace.deleteFile(file2);
   });
 
+  test('Moving the cursor with Find open keeps the sequence line in place', async ({ baseURL, page }) => {
+    const editor = new Workspace(page, workspaceId, workspaceName, baseURL);
+    await editor.goto();
+    await editor.fillSequenceContent(Array.from({ length: 200 }, (_, i) => `# Sequence line ${i}`).join('\n'));
+
+    // Expand the console to roughly a third of the window.
+    await page.getByTestId('console').getByRole('tab', { name: 'Linting' }).click();
+    const divider = page.locator('[role="separator"][data-direction="vertical"]');
+    await divider.press('ArrowUp');
+    await divider.press('ArrowUp');
+
+    await editor.sequenceEditorContent.press('ControlOrMeta+Home');
+    await expect(editor.sequenceEditor).toHaveText('# Sequence line 0');
+    await expect(editor.sequenceEditor).toBeInViewport();
+    await page.keyboard.press('ControlOrMeta+f');
+
+    // Click near the start of the second-to-last fully visible line above Find.
+    const searchTop = await page.locator('.cm-search').evaluate(panel => panel.getBoundingClientRect().top);
+    const lines = editor.sequenceEditorContent.locator('.cm-line');
+    const lastVisible = await lines.evaluateAll(
+      (rows, bottom) => rows.findLastIndex(row => row.getBoundingClientRect().bottom <= bottom),
+      searchTop,
+    );
+    expect(lastVisible).toBeGreaterThan(1);
+    const line = lines.nth(lastVisible - 1);
+    await line.click({ position: { x: 10, y: 5 } });
+    await expect(line).toHaveClass(/cm-activeLine/);
+
+    const lineTop = () => line.evaluate(row => row.getBoundingClientRect().top);
+    const cursorOffset = () => page.evaluate(() => document.getSelection()?.focusOffset);
+    const before = await lineTop();
+    const offset = await cursorOffset();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(cursorOffset).not.toBe(offset);
+    // Let CodeMirror measure and scroll the selection before checking the rendered line.
+    await page.evaluate(
+      () => new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await expect(line).toHaveClass(/cm-activeLine/);
+    expect(await lineTop()).toBeCloseTo(before, 0);
+  });
+
   test('Error console is visible with tabs', async () => {
     const consoleNode = setup.page.getByTestId('console');
     await expect(consoleNode).toBeVisible();

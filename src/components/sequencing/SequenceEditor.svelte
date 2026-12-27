@@ -497,7 +497,7 @@
             {onReadOnlyChange}
           />
         {/if}
-        <div class="p-2" bind:this={editorSequenceDiv} />
+        <div class="min-h-0 flex-1 p-2 [&>.cm-editor]:h-full" bind:this={editorSequenceDiv} />
       </svelte:fragment>
     </Panel>
 
